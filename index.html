@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Coach Live</title>
+<style>
+  :root { --bg:#0e1116; --card:#1a2029; --fg:#f2f5f8; --muted:#9aa7b4; --accent:#2ecc71; --warn:#ffb020; --bad:#ff6b6b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:-apple-system, system-ui, "Segoe UI", sans-serif; overscroll-behavior:none; }
+  .screen { position:fixed; inset:0; display:none; flex-direction:column; overflow-y:auto;
+    padding:calc(20px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right))
+            calc(20px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); }
+  .screen.active { display:flex; }
+  h1 { font-size:28px; margin:8px 0 4px; }
+  h2 { font-size:22px; margin:8px 0 12px; }
+  p.lead { color:var(--muted); font-size:16px; margin:0 0 20px; line-height:1.4; }
+  button { font:inherit; color:inherit; border:0; cursor:pointer; }
+  .big { display:block; width:100%; min-height:72px; margin:0 0 14px; padding:16px 20px; border-radius:18px;
+    background:var(--card); color:var(--fg); font-size:22px; font-weight:600; text-align:left; }
+  .big small { display:block; margin-top:4px; font-size:14px; font-weight:400; color:var(--muted); }
+  .big:active { background:#242d39; }
+  .primary { display:block; width:100%; min-height:64px; padding:16px; border-radius:16px; background:var(--accent);
+    color:#04210f; font-size:20px; font-weight:700; text-align:center; margin-top:auto; }
+  .secondary { display:block; width:100%; min-height:56px; padding:14px; border-radius:16px; background:var(--card);
+    color:var(--fg); font-size:18px; font-weight:600; text-align:center; margin-top:12px; }
+  .back { align-self:flex-start; background:none; color:var(--muted); font-size:17px; min-height:44px; padding:8px 0; }
+  .schema { background:var(--card); border-radius:18px; padding:8px; margin-bottom:14px; }
+  .schema svg { display:block; width:100%; height:auto; }
+  ul.tips { list-style:none; margin:0 0 14px; padding:0; }
+  ul.tips li { background:var(--card); border-radius:14px; padding:12px 14px; margin-bottom:8px; font-size:16px; line-height:1.35; }
+  ul.tips b { color:var(--accent); }
+  .warn { color:var(--warn); font-size:14px; line-height:1.4; margin:0 0 14px; }
+  .toggle { display:flex; gap:8px; margin-bottom:14px; }
+  .toggle button { flex:1; min-height:52px; border-radius:14px; background:var(--card); color:var(--muted); font-size:16px; font-weight:600; }
+  .toggle button.on { background:#14402a; color:var(--accent); outline:2px solid var(--accent); }
+
+  #screen-camera { padding:0; background:#000; }
+  #stageBox { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; position:relative;
+    padding-top:env(safe-area-inset-top); }
+  #stage { position:relative; width:100%; height:100%; background:#000; }
+  #stage.mirror { transform:scaleX(-1); }
+  #video, #overlay { position:absolute; inset:0; width:100%; height:100%; }
+  #video { object-fit:fill; background:#000; }
+  #banner { position:absolute; left:12px; right:12px; top:calc(12px + env(safe-area-inset-top)); padding:12px 14px; border-radius:14px;
+    background:rgba(14,17,22,.82); font-size:20px; font-weight:600; text-align:center; line-height:1.3; }
+  #banner.cue { background:rgba(255,176,32,.92); color:#2a1a00; font-size:24px; }
+  #banner.good { color:var(--accent); }
+  #banner:empty { display:none; }
+  #countdown { position:absolute; inset:0; display:none; align-items:center; justify-content:center; font-size:140px;
+    font-weight:800; color:#fff; text-shadow:0 4px 24px rgba(0,0,0,.7); pointer-events:none; }
+  #countdown.on { display:flex; }
+  #bar { display:flex; align-items:center; gap:14px; padding:12px 18px calc(12px + env(safe-area-inset-bottom)); background:#0e1116; }
+  #reps { flex:1; }
+  #reps .n { font-size:64px; font-weight:800; line-height:1; }
+  #reps .l { font-size:14px; color:var(--muted); }
+  #stop { min-height:64px; padding:0 28px; border-radius:16px; background:var(--bad); color:#2a0505; font-size:20px; font-weight:700; }
+  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:24px;
+    background:rgba(0,0,0,.75); font-size:18px; line-height:1.4; }
+  #loading.hidden { display:none; }
+  #loading .err { color:var(--bad); font-weight:600; }
+  #loading button { margin-top:16px; min-height:52px; padding:0 24px; border-radius:14px; background:var(--card); color:var(--fg); font-size:18px; }
+
+  .stat { background:var(--card); border-radius:18px; padding:16px; margin-bottom:12px; }
+  .stat .v { font-size:48px; font-weight:800; }
+  .stat .k { color:var(--muted); font-size:15px; }
+  .issue { background:var(--card); border-radius:14px; padding:12px 14px; margin-bottom:8px; font-size:18px; display:flex; justify-content:space-between; gap:10px; }
+  .issue span { color:var(--muted); white-space:nowrap; }
+</style>
+</head>
+<body>
+
+<section id="screen-home" class="screen active">
+  <h1>Coach Live</h1>
+  <p class="lead">Pose ton téléphone, je suis ton squelette et je te corrige à voix haute. Choisis ton exercice.</p>
+  <button class="big" data-exercise="squat">Squat<small>Filmé de profil</small></button>
+  <button class="big" data-exercise="deadlift">Soulevé de terre<small>Filmé de profil</small></button>
+  <button class="big" data-exercise="press">Développé-épaulé<small>Filmé de profil</small></button>
+  <p class="warn" style="margin-top:auto">Aucune image ni donnée n'est enregistrée ni envoyée : tout reste sur ton téléphone.</p>
+</section>
+
+<section id="screen-prep" class="screen">
+  <button class="back" id="prepBack">‹ Retour</button>
+  <h2 id="prepTitle"></h2>
+  <div class="schema" id="prepSchema"></div>
+  <ul class="tips" id="prepTips"></ul>
+  <div class="toggle" id="camToggle">
+    <button data-cam="user" class="on">Caméra avant</button>
+    <button data-cam="environment">Caméra arrière</button>
+  </div>
+  <p class="warn">Arrête-toi en cas de douleur. Ces repères ne remplacent pas un avis médical.</p>
+  <button class="primary" id="prepGo">Ouvrir la caméra</button>
+</section>
+
+<section id="screen-camera" class="screen">
+  <div id="stageBox">
+    <div id="stage">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div id="banner"></div>
+    <div id="countdown"></div>
+    <div id="loading"><div id="loadingMsg">Chargement…</div></div>
+  </div>
+  <div id="bar">
+    <div id="reps"><div class="n" id="repCount">0</div><div class="l">répétitions</div></div>
+    <button id="stop">Stop</button>
+  </div>
+</section>
+
+<section id="screen-summary" class="screen">
+  <h2>Bilan de la série</h2>
+  <div class="stat"><div class="v" id="sumReps">0</div><div class="k">répétitions</div></div>
+  <div class="stat"><div class="v" id="sumScore">0</div><div class="k">score moyen sur 100</div></div>
+  <h2 style="font-size:18px">À corriger en priorité</h2>
+  <div id="sumIssues"></div>
+  <button class="primary" id="again">Recommencer</button>
+</section>
+
+<script>
+(() => {
+  // src/geometry.js
+  var RAD_TO_DEG = 180 / Math.PI;
+  function angle(a, b, c) {
+    const v1x = a.x - b.x;
+    const v1y = a.y - b.y;
+    const v2x = c.x - b.x;
+    const v2y = c.y - b.y;
+    const cross = v1x * v2y - v1y * v2x;
+    const dot = v1x * v2x + v1y * v2y;
+    return Math.abs(Math.atan2(cross, dot)) * RAD_TO_DEG;
+  }
+  function leanFromVertical(top, bottom) {
+    const dx = top.x - bottom.x;
+    const dy = bottom.y - top.y;
+    return Math.atan2(dx, dy) * RAD_TO_DEG;
+  }
+
+  // src/thresholds.js
+  var FRAMING = Object.freeze({
+    /** En dessous, un point est considéré comme non visible. */
+    MIN_VISIBILITY: 0.5,
+    /** Cheville plus bas que ça : pieds coupés par le bas du cadre. */
+    ANKLE_MAX_Y: 0.98,
+    /** Nez plus haut que ça : tête coupée par le haut du cadre. */
+    HEAD_MIN_Y: 0.02,
+    /** Repli sans hanches : écart d'épaules (en x) strictement au-dessus : face ou dos. */
+    FRONT_SHOULDER_GAP: 0.18,
+    /** Repli sans hanches : écart d'épaules (en x) strictement en dessous : profil. */
+    PROFILE_SHOULDER_GAP: 0.06,
+    /** Écart d'épaules / longueur du torse, strictement en dessous : profil. */
+    PROFILE_RATIO: 0.25,
+    /** Écart d'épaules / longueur du torse, strictement au-dessus : face ou dos. */
+    FRONT_RATIO: 0.55,
+    /** Une seule épaule visible : écart x max nez-épaule pour conclure 'profile'. */
+    PROFILE_NOSE_OFFSET: 0.12
+  });
+  var SQUAT = Object.freeze({
+    /** Angle de genou : sous cette valeur, le compteur passe en bas. */
+    DOWN_BELOW: 130,
+    /** Angle de genou : au-dessus, le compteur repasse en haut. */
+    UP_ABOVE: 160,
+    /** Profondeur : angle de genou minimum à atteindre (au-dessus = pas assez bas). */
+    DEPTH_MAX_KNEE_ANGLE: 100,
+    /** Inclinaison du buste max au point bas, par rapport à la verticale. */
+    TRUNK_LEAN_MAX: 55
+  });
+  var DEADLIFT = Object.freeze({
+    /** Angle de hanche : sous cette valeur, le compteur passe en bas. */
+    DOWN_BELOW: 130,
+    /** Angle de hanche : au-dessus, le compteur repasse en haut. */
+    UP_ABOVE: 165,
+    /** Verrouillage : angle de hanche max à atteindre (en dessous = pas debout). */
+    LOCKOUT_MIN_HIP_ANGLE: 165,
+    /** Écart moyen en x poignet-cheville max (barre contre les jambes). */
+    BAR_MAX_GAP: 0.1
+  });
+  var PRESS = Object.freeze({
+    /** Angle de coude : sous cette valeur, le compteur passe en bas. */
+    DOWN_BELOW: 100,
+    /** Angle de coude : au-dessus, le compteur repasse en haut. */
+    UP_ABOVE: 160,
+    /** Verrouillage : angle de coude max à atteindre. */
+    LOCKOUT_MIN_ELBOW_ANGLE: 168,
+    /** Durée de descente minimale (ms) ; plus rapide = descente non contrôlée. */
+    MIN_LOWERING_MS: 1500,
+    /** Inclinaison du buste max au sommet (valeur absolue). */
+    TORSO_LEAN_MAX: 7
+  });
+  var SCORE = Object.freeze({
+    MAX: 100,
+    PENALTY_PER_VIOLATION: 15
+  });
+  var SESSION = Object.freeze({
+    /** Durée pendant laquelle cadrage et angle doivent être bons avant « prêt » (ms). */
+    READY_HOLD_MS: 1500,
+    /** En série : durée sans repères exploitables avant d'avertir (ms). */
+    LOST_MS: 1e3,
+    /** Nombre maximum d'images gardées depuis la dernière répétition. */
+    BUFFER_MAX: 900,
+    /** Compte à rebours avant le départ (secondes). */
+    COUNTDOWN_S: 3,
+    /** Une phrase d'encouragement au plus toutes les N répétitions propres. */
+    ENCOURAGE_EVERY: 3
+  });
+
+  // src/exercises.js
+  var SIDES = {
+    left: { shoulder: 11, elbow: 13, wrist: 15, hip: 23, knee: 25, ankle: 27 },
+    right: { shoulder: 12, elbow: 14, wrist: 16, hip: 24, knee: 26, ankle: 28 }
+  };
+  var vis = (p) => p && p.visibility !== void 0 ? p.visibility : 1;
+  function pickSide(frames) {
+    const mean = (side) => {
+      const ids = Object.values(side);
+      let sum = 0;
+      let n = 0;
+      for (const f of frames) for (const i of ids) {
+        sum += vis(f[i]);
+        n += 1;
+      }
+      return n ? sum / n : 0;
+    };
+    return mean(SIDES.left) >= mean(SIDES.right) ? SIDES.left : SIDES.right;
+  }
+  function reliableSide(rawFrames, names) {
+    const frames = Array.isArray(rawFrames) ? rawFrames.filter(Boolean) : [];
+    if (frames.length === 0) return null;
+    const side = pickSide(frames);
+    for (const f of frames) {
+      for (const n of names) {
+        const p = f[side[n]];
+        if (!p || vis(p) < FRAMING.MIN_VISIBILITY) return null;
+      }
+    }
+    return { side, frames };
+  }
+  var pt = (f, side, name) => f[side[name]];
+  function argBest(frames, value, pick) {
+    let best = 0;
+    for (let i = 1; i < frames.length; i += 1) {
+      if (pick(value(frames[i]), value(frames[best]))) best = i;
+    }
+    return best;
+  }
+  var argMin = (frames, value) => argBest(frames, value, (a, b) => a < b);
+  var argMax = (frames, value) => argBest(frames, value, (a, b) => a > b);
+  var kneeAngle = (f, s) => angle(pt(f, s, "hip"), pt(f, s, "knee"), pt(f, s, "ankle"));
+  var hipAngle = (f, s) => angle(pt(f, s, "shoulder"), pt(f, s, "hip"), pt(f, s, "knee"));
+  var elbowAngle = (f, s) => angle(pt(f, s, "shoulder"), pt(f, s, "elbow"), pt(f, s, "wrist"));
+  var singleFrameAngle = (fn) => (lm) => lm ? fn(lm, pickSide([lm])) : NaN;
+  var squatRules = [
+    {
+      id: "depth",
+      priority: 1,
+      check(frames, rep) {
+        if (!reliableSide(frames, ["hip", "knee", "ankle"])) return null;
+        return { violated: rep.minValue > SQUAT.DEPTH_MAX_KNEE_ANGLE, cue: "Descends plus bas" };
+      }
+    },
+    {
+      id: "trunk",
+      priority: 2,
+      check(rawFrames) {
+        const r = reliableSide(rawFrames, ["shoulder", "hip", "knee", "ankle"]);
+        if (!r) return null;
+        const { side, frames } = r;
+        const bottom = frames[argMin(frames, (f) => kneeAngle(f, side))];
+        const lean = leanFromVertical(pt(bottom, side, "shoulder"), pt(bottom, side, "hip"));
+        return { violated: Math.abs(lean) > SQUAT.TRUNK_LEAN_MAX, cue: "Garde le buste plus droit" };
+      }
+    }
+  ];
+  var deadliftRules = [
+    {
+      id: "lockout",
+      priority: 1,
+      check(rawFrames) {
+        const r = reliableSide(rawFrames, ["shoulder", "hip", "knee"]);
+        if (!r) return null;
+        const { side, frames } = r;
+        const maxHip = Math.max(...frames.map((f) => hipAngle(f, side)));
+        return { violated: maxHip < DEADLIFT.LOCKOUT_MIN_HIP_ANGLE, cue: "Termine debout, hanches en avant" };
+      }
+    },
+    {
+      id: "bar-close",
+      priority: 2,
+      check(rawFrames) {
+        const r = reliableSide(rawFrames, ["wrist", "ankle"]);
+        if (!r) return null;
+        const { side, frames } = r;
+        const gaps = frames.map((f) => Math.abs(pt(f, side, "wrist").x - pt(f, side, "ankle").x));
+        const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+        return { violated: mean > DEADLIFT.BAR_MAX_GAP, cue: "Garde la barre contre les jambes" };
+      }
+    }
+  ];
+  var pressRules = [
+    {
+      id: "lockout",
+      priority: 1,
+      check(rawFrames) {
+        const r = reliableSide(rawFrames, ["shoulder", "elbow", "wrist"]);
+        if (!r) return null;
+        const { side, frames } = r;
+        const maxElbow = Math.max(...frames.map((f) => elbowAngle(f, side)));
+        return { violated: maxElbow < PRESS.LOCKOUT_MIN_ELBOW_ANGLE, cue: "Tends compl\xE8tement les bras" };
+      }
+    },
+    {
+      id: "torso",
+      priority: 2,
+      check(rawFrames) {
+        const r = reliableSide(rawFrames, ["shoulder", "elbow", "wrist", "hip"]);
+        if (!r) return null;
+        const { side, frames } = r;
+        const top = frames[argMax(frames, (f) => elbowAngle(f, side))];
+        const lean = leanFromVertical(pt(top, side, "shoulder"), pt(top, side, "hip"));
+        return { violated: Math.abs(lean) > PRESS.TORSO_LEAN_MAX, cue: "Garde le buste droit" };
+      }
+    },
+    {
+      id: "tempo",
+      priority: 3,
+      // Ne dépend que de la durée de la répétition : aucun point à vérifier.
+      check(_frames, rep) {
+        return { violated: rep.durationDownMs < PRESS.MIN_LOWERING_MS, cue: "Descends plus lentement" };
+      }
+    }
+  ];
+  var EXERCISES = Object.freeze({
+    squat: {
+      label: "Squat",
+      requiredView: "profile",
+      counterAngle: singleFrameAngle(kneeAngle),
+      thresholds: { downBelow: SQUAT.DOWN_BELOW, upAbove: SQUAT.UP_ABOVE },
+      rules: squatRules
+    },
+    deadlift: {
+      label: "Soulev\xE9 de terre",
+      requiredView: "profile",
+      counterAngle: singleFrameAngle(hipAngle),
+      thresholds: { downBelow: DEADLIFT.DOWN_BELOW, upAbove: DEADLIFT.UP_ABOVE },
+      rules: deadliftRules
+    },
+    press: {
+      label: "D\xE9velopp\xE9-\xE9paul\xE9",
+      requiredView: "profile",
+      counterAngle: singleFrameAngle(elbowAngle),
+      thresholds: { downBelow: PRESS.DOWN_BELOW, upAbove: PRESS.UP_ABOVE },
+      rules: pressRules
+    }
+  });
+  function scoreRep(results) {
+    const violated = results.filter((r) => r && r.violated).length;
+    return Math.max(0, SCORE.MAX - SCORE.PENALTY_PER_VIOLATION * violated);
+  }
+
+  // src/repCounter.js
+  function createRepCounter({ downBelow, upAbove }) {
+    let state2 = null;
+    let count = 0;
+    let leaveUpT = null;
+    let reachDownT = null;
+    let leaveDownT = null;
+    let minValue = Infinity;
+    return {
+      update(value, tMs) {
+        if (!Number.isFinite(value)) return null;
+        if (state2 === null) {
+          if (value >= upAbove) state2 = "up";
+          return null;
+        }
+        if (state2 === "up") {
+          if (value >= upAbove) {
+            leaveUpT = null;
+            minValue = Infinity;
+            return null;
+          }
+          if (leaveUpT === null) leaveUpT = tMs;
+          if (value < minValue) minValue = value;
+          if (value < downBelow) {
+            state2 = "down";
+            reachDownT = tMs;
+            leaveDownT = null;
+          }
+          return null;
+        }
+        if (value < minValue) minValue = value;
+        if (value < downBelow) {
+          leaveDownT = null;
+          return null;
+        }
+        if (leaveDownT === null) leaveDownT = tMs;
+        if (value < upAbove) return null;
+        count += 1;
+        const event = {
+          type: "rep",
+          index: count,
+          durationDownMs: Math.max(0, reachDownT - leaveUpT),
+          durationUpMs: Math.max(0, tMs - leaveDownT),
+          minValue
+        };
+        state2 = "up";
+        leaveUpT = null;
+        minValue = Infinity;
+        return event;
+      }
+    };
+  }
+
+  // src/framing.js
+  var NOSE = 0;
+  var LEFT_SHOULDER = 11;
+  var RIGHT_SHOULDER = 12;
+  var LEFT_ANKLE = 27;
+  var RIGHT_ANKLE = 28;
+  var LEFT_HIP = 23;
+  var RIGHT_HIP = 24;
+  var MSG_FEET = "Recule d'un pas, je dois voir tes pieds";
+  var MSG_NONE = "Je ne te vois pas";
+  var MSG_HEAD = "Recule d'un pas, je dois voir ta t\xEAte";
+  function isVisible(p) {
+    if (!p) return false;
+    const v = p.visibility ?? 1;
+    return v >= FRAMING.MIN_VISIBILITY;
+  }
+  function checkFraming(landmarks) {
+    if (landmarks == null) return { ok: false, message: MSG_NONE };
+    const ankles = [landmarks[LEFT_ANKLE], landmarks[RIGHT_ANKLE]];
+    const feetOk = ankles.some((a) => isVisible(a) && a.y <= FRAMING.ANKLE_MAX_Y);
+    if (!feetOk) return { ok: false, message: MSG_FEET };
+    const nose = landmarks[NOSE];
+    if (nose && nose.y < FRAMING.HEAD_MIN_Y) return { ok: false, message: MSG_HEAD };
+    return { ok: true, message: null };
+  }
+  function detectView(landmarks) {
+    const lm = landmarks ?? [];
+    const l = lm[LEFT_SHOULDER];
+    const r = lm[RIGHT_SHOULDER];
+    const nose = lm[NOSE];
+    const lv = isVisible(l);
+    const rv = isVisible(r);
+    if (!lv && !rv) return "unknown";
+    if (lv !== rv) {
+      const sh = lv ? l : r;
+      return isVisible(nose) && Math.abs(nose.x - sh.x) <= FRAMING.PROFILE_NOSE_OFFSET ? "profile" : "unknown";
+    }
+    let gap = Math.abs(l.x - r.x);
+    let profileMax = FRAMING.PROFILE_SHOULDER_GAP;
+    let frontMin = FRAMING.FRONT_SHOULDER_GAP;
+    const lh = lm[LEFT_HIP];
+    const rh = lm[RIGHT_HIP];
+    if (isVisible(lh) && isVisible(rh)) {
+      const torso = Math.hypot(
+        (l.x + r.x) / 2 - (lh.x + rh.x) / 2,
+        (l.y + r.y) / 2 - (lh.y + rh.y) / 2
+      );
+      if (torso > 0) {
+        gap /= torso;
+        profileMax = FRAMING.PROFILE_RATIO;
+        frontMin = FRAMING.FRONT_RATIO;
+      }
+    }
+    if (gap < profileMax) return "profile";
+    if (gap > frontMin) {
+      const between = isVisible(nose) && nose.x >= Math.min(l.x, r.x) && nose.x <= Math.max(l.x, r.x);
+      return between ? "front" : "back";
+    }
+    return "unknown";
+  }
+
+  // src/cues.js
+  function isValid(x) {
+    return x != null && typeof x === "object" && x.violated === true && typeof x.id === "string" && typeof x.cue === "string" && typeof x.priority === "number" && Number.isFinite(x.priority);
+  }
+  function cueId(results, lastCueId = null) {
+    if (!Array.isArray(results)) return null;
+    let best = null;
+    for (const x of results) {
+      if (!isValid(x) || x.id === lastCueId) continue;
+      if (best === null || x.priority < best.priority) best = x;
+    }
+    return best ? best.id : null;
+  }
+  function pickCue(results, lastCueId = null) {
+    const id = cueId(results, lastCueId);
+    if (id === null) return null;
+    return results.find((x) => isValid(x) && x.id === id).cue;
+  }
+
+  // src/session.js
+  var MSG_LOST = "Je ne te vois plus bien";
+  var MSG_TURN = "Tourne-toi de profil";
+  var MSG_FACE = "Mets-toi bien en face de la cam\xE9ra";
+  function viewMessage(required) {
+    return required === "profile" ? MSG_TURN : MSG_FACE;
+  }
+  function createSession(exerciseId) {
+    const exercise = EXERCISES[exerciseId];
+    if (!exercise) throw new Error(`Exercice inconnu : ${exerciseId}`);
+    let status = "framing";
+    let goodSince = null;
+    let lostSince = null;
+    let counter = null;
+    let buffer = [];
+    let lastCueId = null;
+    const reps = [];
+    function evaluate(repEvent) {
+      const results = [];
+      for (const rule of exercise.rules) {
+        const out = rule.check(buffer, repEvent);
+        if (out == null) continue;
+        results.push({ id: rule.id, priority: rule.priority, ...out });
+      }
+      const score = scoreRep(results);
+      const id = cueId(results, lastCueId);
+      const cue = pickCue(results, lastCueId);
+      lastCueId = id;
+      buffer = [];
+      const rep = { index: repEvent.index, score, cue, cueId: id, results };
+      reps.push(rep);
+      return rep;
+    }
+    return {
+      feed(landmarks, tMs) {
+        const framing = landmarks ? checkFraming(landmarks) : { ok: false, message: checkFraming(null).message };
+        const view = landmarks ? detectView(landmarks) : "unknown";
+        if (status !== "running") {
+          const good = framing.ok && view === exercise.requiredView;
+          if (!good) {
+            goodSince = null;
+            status = "framing";
+            return { status, message: framing.ok ? viewMessage(exercise.requiredView) : framing.message, view, rep: null };
+          }
+          if (goodSince === null) goodSince = tMs;
+          status = tMs - goodSince >= SESSION.READY_HOLD_MS ? "ready" : "framing";
+          return { status, message: null, view, rep: null };
+        }
+        if (!framing.ok) {
+          if (lostSince === null) lostSince = tMs;
+          const lost = tMs - lostSince > SESSION.LOST_MS;
+          return { status, message: lost ? MSG_LOST : null, view, rep: null };
+        }
+        lostSince = null;
+        buffer.push(landmarks);
+        if (buffer.length > SESSION.BUFFER_MAX) buffer.shift();
+        const event = counter.update(exercise.counterAngle(landmarks), tMs);
+        return { status, message: null, view, rep: event ? evaluate(event) : null };
+      },
+      start() {
+        status = "running";
+        lostSince = null;
+        buffer = [];
+        counter = createRepCounter(exercise.thresholds);
+      },
+      summary() {
+        const byRule = /* @__PURE__ */ new Map();
+        for (const rep of reps) {
+          for (const r of rep.results) {
+            if (!r.violated) continue;
+            const entry = byRule.get(r.id) ?? { id: r.id, cue: r.cue, count: 0 };
+            entry.count += 1;
+            byRule.set(r.id, entry);
+          }
+        }
+        const topIssues = [...byRule.values()].sort((a, b) => b.count - a.count).slice(0, 3);
+        const avgScore = reps.length ? Math.round(reps.reduce((s, r) => s + r.score, 0) / reps.length) : 0;
+        return { reps: reps.length, avgScore, topIssues };
+      }
+    };
+  }
+
+  // src/app.js
+  var MEDIAPIPE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+  var WASM_BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+  var MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+  var MSG_MODEL = "Impossible de charger le mod\xE8le de d\xE9tection. V\xE9rifie ta connexion.";
+  var CUE_BANNER_MS = 4e3;
+  var GO_BANNER_MS = 1500;
+  var CONNECTIONS = [
+    [11, 12],
+    [11, 13],
+    [13, 15],
+    [12, 14],
+    [14, 16],
+    [11, 23],
+    [12, 24],
+    [23, 24],
+    [23, 25],
+    [25, 27],
+    [24, 26],
+    [26, 28],
+    [27, 29],
+    [29, 31],
+    [27, 31],
+    [28, 30],
+    [30, 32],
+    [28, 32],
+    [0, 11],
+    [0, 12]
+  ];
+  var BODY_POINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
+  var $ = (id) => document.getElementById(id);
+  var screens = ["home", "prep", "camera", "summary"];
+  function show(name) {
+    for (const s of screens) $(`screen-${s}`).classList.toggle("active", s === name);
+  }
+  var state = {
+    exerciseId: null,
+    facing: "user",
+    stream: null,
+    session: null,
+    landmarker: null,
+    raf: 0,
+    running: false,
+    lastVideoTime: -1,
+    countdownStart: null,
+    started: false,
+    cleanReps: 0,
+    cueTimer: 0,
+    wakeLock: null,
+    lostShown: false,
+    token: 0,
+    delegate: null,
+    vision: null,
+    fileset: null,
+    speakSeq: 0,
+    recovering: false,
+    goTimer: 0
+  };
+  var voiceUnlocked = false;
+  var frVoice = null;
+  function pickVoice() {
+    if (frVoice) return frVoice;
+    const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    frVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("fr")) || null;
+    return frVoice;
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.onvoiceschanged = () => {
+      frVoice = null;
+      pickVoice();
+    };
+  }
+  function unlockVoice() {
+    if (voiceUnlocked || !("speechSynthesis" in window)) return;
+    voiceUnlocked = true;
+    const u = new SpeechSynthesisUtterance(" ");
+    u.volume = 0;
+    u.lang = "fr-FR";
+    window.speechSynthesis.speak(u);
+  }
+  function speak(text) {
+    if (!("speechSynthesis" in window) || !text) return;
+    const synth = window.speechSynthesis;
+    state.speakSeq += 1;
+    const seq = state.speakSeq;
+    const say = () => {
+      if (seq !== state.speakSeq) return;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "fr-FR";
+      const v = pickVoice();
+      if (v) u.voice = v;
+      synth.speak(u);
+    };
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      setTimeout(say, 0);
+    } else {
+      say();
+    }
+  }
+  async function requestWakeLock() {
+    const token = state.token;
+    try {
+      if ("wakeLock" in navigator) {
+        const lock = await navigator.wakeLock.request("screen");
+        if (token !== state.token || !state.running) {
+          lock.release();
+          return;
+        }
+        state.wakeLock = lock;
+      }
+    } catch (_) {
+    }
+  }
+  function releaseWakeLock() {
+    try {
+      if (state.wakeLock) state.wakeLock.release();
+    } catch (_) {
+    }
+    state.wakeLock = null;
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && state.running) requestWakeLock();
+    if (document.visibilityState === "hidden" && $("screen-camera").classList.contains("active")) stopAll("summary");
+  });
+  window.addEventListener("pagehide", () => {
+    if ($("screen-camera").classList.contains("active")) stopAll("summary");
+  });
+  var PREP_SVG = `
+<svg viewBox="0 0 320 190" role="img" aria-label="Sch\xE9ma vue de dessus : la personne de profil, le t\xE9l\xE9phone sur le c\xF4t\xE9 \xE0 2 \xE0 3 m\xE8tres">
+  <rect width="320" height="190" rx="12" fill="#1a2029"/>
+  <text x="12" y="20" fill="#9aa7b4" font-size="12" font-family="sans-serif">Vue de dessus</text>
+  <!-- c\xF4ne de vision -->
+  <path d="M258 95 L120 55 L120 135 Z" fill="#2ecc71" opacity=".12"/>
+  <!-- personne vue de dessus : \xE9paules de profil, regard vers le haut -->
+  <g transform="translate(95 95)">
+    <ellipse cx="0" cy="0" rx="9" ry="22" fill="#4a5868"/>
+    <circle cx="0" cy="-2" r="10" fill="#6c7d90"/>
+    <path d="M0 -14 L-5 -22 L5 -22 Z" fill="#6c7d90"/>
+  </g>
+  <text x="95" y="150" fill="#f2f5f8" font-size="13" text-anchor="middle" font-family="sans-serif">Toi, de profil</text>
+  <!-- distance -->
+  <line x1="112" y1="95" x2="248" y2="95" stroke="#9aa7b4" stroke-dasharray="5 4"/>
+  <text x="180" y="86" fill="#f2f5f8" font-size="13" text-anchor="middle" font-family="sans-serif">2 \xE0 3 m</text>
+  <!-- t\xE9l\xE9phone -->
+  <g transform="translate(262 95)">
+    <rect x="-9" y="-20" width="18" height="40" rx="4" fill="#2ecc71"/>
+    <rect x="-5" y="-15" width="10" height="26" rx="2" fill="#0e1116"/>
+  </g>
+  <text x="262" y="132" fill="#2ecc71" font-size="13" text-anchor="middle" font-family="sans-serif">T\xE9l\xE9phone</text>
+  <text x="262" y="148" fill="#9aa7b4" font-size="11" text-anchor="middle" font-family="sans-serif">\xE0 hauteur de hanche</text>
+</svg>`;
+  function openPrep(exerciseId) {
+    state.exerciseId = exerciseId;
+    const ex = EXERCISES[exerciseId];
+    $("prepTitle").textContent = ex.label;
+    $("prepSchema").innerHTML = PREP_SVG;
+    $("prepTips").innerHTML = `
+    <li><b>Angle :</b> place le t\xE9l\xE9phone sur le c\xF4t\xE9, pour que je te voie <b>de profil</b>.</li>
+    <li><b>Distance :</b> ton <b>corps entier</b> dans le cadre, environ <b>2 \xE0 3 m</b>.</li>
+    <li><b>Hauteur :</b> t\xE9l\xE9phone environ <b>\xE0 hauteur de hanche</b>, bien stable.</li>`;
+    show("prep");
+  }
+  async function createLandmarker(delegate) {
+    if (!state.vision) {
+      const url = MEDIAPIPE_URL;
+      state.vision = await import(
+        /* webpackIgnore: true */
+        url
+      );
+      state.fileset = await state.vision.FilesetResolver.forVisionTasks(WASM_BASE);
+    }
+    const lm = await state.vision.PoseLandmarker.createFromOptions(state.fileset, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: "VIDEO",
+      numPoses: 1
+    });
+    state.delegate = delegate;
+    return lm;
+  }
+  async function loadLandmarker() {
+    if (state.landmarker) return state.landmarker;
+    try {
+      state.landmarker = await createLandmarker("GPU");
+    } catch (_) {
+      state.landmarker = await createLandmarker("CPU");
+    }
+    return state.landmarker;
+  }
+  function recoverDetection(token) {
+    const wasGpu = state.delegate === "GPU";
+    state.landmarker = null;
+    if (!wasGpu) {
+      fatalDetection();
+      return;
+    }
+    state.recovering = true;
+    createLandmarker("CPU").then((lm) => {
+      state.recovering = false;
+      if (token !== state.token) return;
+      state.landmarker = lm;
+    }).catch(() => {
+      state.recovering = false;
+      if (token === state.token) fatalDetection();
+    });
+  }
+  function fatalDetection() {
+    state.running = false;
+    cancelAnimationFrame(state.raf);
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setBanner("", "");
+    showError(MSG_MODEL);
+  }
+  async function openCamera() {
+    const facingMode = state.facing;
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+    } catch (e) {
+      if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) throw e;
+      return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
+  }
+  function fitStage() {
+    const video = $("video");
+    const box = $("stageBox");
+    if (!video.videoWidth) return;
+    const ratio = video.videoWidth / video.videoHeight;
+    const bw = box.clientWidth;
+    const bh = box.clientHeight;
+    let w = bw;
+    let h = bw / ratio;
+    if (h > bh) {
+      h = bh;
+      w = bh * ratio;
+    }
+    const stage = $("stage");
+    stage.style.width = `${Math.floor(w)}px`;
+    stage.style.height = `${Math.floor(h)}px`;
+    const c = $("overlay");
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+  }
+  window.addEventListener("resize", fitStage);
+  function setLoading(html, withBack) {
+    const el = $("loading");
+    if (html === null) {
+      el.classList.add("hidden");
+      return;
+    }
+    el.classList.remove("hidden");
+    $("loadingMsg").innerHTML = html + (withBack ? '<br><button id="loadBack">Retour</button>' : "");
+    if (withBack) $("loadBack").addEventListener("click", () => stopAll("prep"));
+  }
+  function showError(text) {
+    setLoading(`<span class="err"></span>`, true);
+    $("loadingMsg").querySelector(".err").textContent = text;
+  }
+  async function startCamera() {
+    show("camera");
+    const token = state.token;
+    const aborted = () => token !== state.token;
+    $("repCount").textContent = "0";
+    $("banner").textContent = "";
+    $("banner").className = "";
+    $("countdown").classList.remove("on");
+    setLoading("Chargement du d\xE9tecteur\u2026");
+    state.session = createSession(state.exerciseId);
+    state.countdownStart = null;
+    state.started = false;
+    state.cleanReps = 0;
+    state.lastVideoTime = -1;
+    $("stage").classList.toggle("mirror", state.facing === "user");
+    try {
+      const stream = await openCamera();
+      if (aborted()) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      state.stream = stream;
+    } catch (e) {
+      if (aborted()) return;
+      const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
+      showError(
+        denied ? "L'acc\xE8s \xE0 la cam\xE9ra est refus\xE9. Autorise la cam\xE9ra pour ce site dans les r\xE9glages de Safari." : "Impossible d'ouvrir la cam\xE9ra."
+      );
+      return;
+    }
+    const video = $("video");
+    video.srcObject = state.stream;
+    try {
+      await video.play();
+    } catch (_) {
+    }
+    if (aborted()) return;
+    if (!video.videoWidth) {
+      await new Promise((res) => video.addEventListener("loadedmetadata", res, { once: true }));
+      if (aborted()) return;
+    }
+    fitStage();
+    try {
+      await loadLandmarker();
+    } catch (_) {
+      if (!aborted()) showError(MSG_MODEL);
+      return;
+    }
+    if (aborted()) return;
+    setLoading(null);
+    state.running = true;
+    requestWakeLock();
+    state.raf = requestAnimationFrame(loop);
+  }
+  function drawSkeleton(lm) {
+    const c = $("overlay");
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    if (!lm) return;
+    const W = c.width;
+    const H = c.height;
+    ctx.lineWidth = Math.max(3, W / 200);
+    ctx.strokeStyle = "#2ecc71";
+    ctx.lineCap = "round";
+    for (const [a, b] of CONNECTIONS) {
+      const p = lm[a];
+      const q = lm[b];
+      if (!p || !q) continue;
+      ctx.beginPath();
+      ctx.moveTo(p.x * W, p.y * H);
+      ctx.lineTo(q.x * W, q.y * H);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#ffffff";
+    for (const i of BODY_POINTS) {
+      const p = lm[i];
+      if (!p) continue;
+      ctx.beginPath();
+      ctx.arc(p.x * W, p.y * H, Math.max(4, W / 160), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  function setBanner(text, kind) {
+    const b = $("banner");
+    b.textContent = text || "";
+    b.className = kind || "";
+  }
+  function showCue(text) {
+    setBanner(text, "cue");
+    clearTimeout(state.cueTimer);
+    state.cueTimer = setTimeout(() => {
+      if ($("banner").classList.contains("cue")) setBanner("", "");
+    }, CUE_BANNER_MS);
+  }
+  function handleResult(out, now) {
+    const session = state.session;
+    if (!state.started) {
+      const cd = $("countdown");
+      if (out.status === "ready") {
+        if (state.countdownStart === null) state.countdownStart = now;
+        const left = SESSION.COUNTDOWN_S - Math.floor((now - state.countdownStart) / 1e3);
+        if (left <= 0) {
+          state.started = true;
+          state.countdownStart = null;
+          cd.classList.remove("on");
+          session.start();
+          setBanner("Go !", "good");
+          speak("Go");
+          clearTimeout(state.goTimer);
+          state.goTimer = setTimeout(() => {
+            if ($("banner").textContent === "Go !") setBanner("", "");
+          }, GO_BANNER_MS);
+        } else {
+          cd.textContent = String(left);
+          cd.classList.add("on");
+          setBanner("Ne bouge pas, \xE7a d\xE9marre", "");
+        }
+      } else {
+        state.countdownStart = null;
+        cd.classList.remove("on");
+        setBanner(out.message || "Place-toi dans le cadre", "");
+      }
+      return;
+    }
+    if (out.message) {
+      state.lostShown = true;
+      setBanner(out.message, "");
+    } else if (state.lostShown) {
+      state.lostShown = false;
+      setBanner("", "");
+    }
+    if (!out.rep) return;
+    $("repCount").textContent = String(out.rep.index);
+    if (out.rep.cue) {
+      showCue(out.rep.cue);
+      speak(out.rep.cue);
+      return;
+    }
+    const clean = out.rep.results.every((r) => !r.violated);
+    if (clean) {
+      state.cleanReps += 1;
+      if (state.cleanReps % SESSION.ENCOURAGE_EVERY === 0) {
+        setBanner("Bien, continue", "good");
+        speak("Bien, continue");
+        return;
+      }
+    }
+    setBanner("", "");
+  }
+  function loop() {
+    if (!state.running) return;
+    const video = $("video");
+    if (state.landmarker && !state.recovering && video.readyState >= 2 && video.currentTime !== state.lastVideoTime) {
+      state.lastVideoTime = video.currentTime;
+      const now = performance.now();
+      let lm;
+      try {
+        const result = state.landmarker.detectForVideo(video, now);
+        lm = result && result.landmarks ? result.landmarks[0] : void 0;
+      } catch (_) {
+        recoverDetection(state.token);
+        state.raf = requestAnimationFrame(loop);
+        return;
+      }
+      drawSkeleton(lm);
+      handleResult(state.session.feed(lm, now), now);
+    }
+    state.raf = requestAnimationFrame(loop);
+  }
+  function stopAll(next) {
+    state.token += 1;
+    state.running = false;
+    state.recovering = false;
+    state.speakSeq += 1;
+    clearTimeout(state.goTimer);
+    cancelAnimationFrame(state.raf);
+    clearTimeout(state.cueTimer);
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+    state.stream = null;
+    $("video").srcObject = null;
+    releaseWakeLock();
+    if (next === "summary") showSummary();
+    else show(next);
+  }
+  function showSummary() {
+    const s = state.session.summary();
+    $("sumReps").textContent = String(s.reps);
+    $("sumScore").textContent = s.reps ? String(s.avgScore) : "\u2013";
+    const box = $("sumIssues");
+    box.textContent = "";
+    const items = s.topIssues;
+    if (!items.length) {
+      const d = document.createElement("div");
+      d.className = "issue";
+      d.textContent = s.reps ? "Aucune erreur relev\xE9e, bravo !" : "Aucune r\xE9p\xE9tition compt\xE9e.";
+      box.appendChild(d);
+    }
+    for (const it of items) {
+      const d = document.createElement("div");
+      d.className = "issue";
+      const t = document.createElement("div");
+      t.textContent = it.cue;
+      const n = document.createElement("span");
+      n.textContent = `${it.count} fois`;
+      d.append(t, n);
+      box.appendChild(d);
+    }
+    show("summary");
+  }
+  for (const btn of document.querySelectorAll("[data-exercise]")) {
+    btn.addEventListener("click", () => {
+      unlockVoice();
+      openPrep(btn.dataset.exercise);
+    });
+  }
+  $("prepBack").addEventListener("click", () => show("home"));
+  for (const btn of document.querySelectorAll("[data-cam]")) {
+    btn.addEventListener("click", () => {
+      state.facing = btn.dataset.cam;
+      for (const b of document.querySelectorAll("[data-cam]")) b.classList.toggle("on", b === btn);
+    });
+  }
+  $("prepGo").addEventListener("click", () => {
+    unlockVoice();
+    startCamera();
+  });
+  $("stop").addEventListener("click", () => stopAll("summary"));
+  $("again").addEventListener("click", () => show("home"));
+})();
+
+</script>
+</body>
+</html>
