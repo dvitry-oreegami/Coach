@@ -156,7 +156,11 @@
     /** Écart d'épaules / longueur du torse, strictement au-dessus : face ou dos. */
     FRONT_RATIO: 0.55,
     /** Une seule épaule visible : écart x max nez-épaule pour conclure 'profile'. */
-    PROFILE_NOSE_OFFSET: 0.12
+    PROFILE_NOSE_OFFSET: 0.12,
+    /** Hauteur épaules-chevilles (fraction de l'image) en dessous de laquelle on dit d'avancer. */
+    MIN_BODY_HEIGHT: 0.4,
+    /** Écart de profondeur (z) entre les deux épaules en dessous duquel on ne donne pas de direction. */
+    TURN_MIN_DZ: 0.04
   });
   var SQUAT = Object.freeze({
     /** Angle de genou : sous cette valeur, le compteur passe en bas. */
@@ -204,7 +208,13 @@
     /** Compte à rebours avant le départ (secondes). */
     COUNTDOWN_S: 3,
     /** Une phrase d'encouragement au plus toutes les N répétitions propres. */
-    ENCOURAGE_EVERY: 3
+    ENCOURAGE_EVERY: 3,
+    /** Une même consigne de placement n'est répétée à voix haute qu'après ce délai (ms). */
+    GUIDE_REPEAT_MS: 6e3,
+    /** Délai minimum entre deux consignes de placement parlées (ms). */
+    GUIDE_MIN_GAP_MS: 2500,
+    /** Une consigne de placement doit rester vraie ce temps avant d'être dite (évite les rafales) (ms). */
+    GUIDE_STABLE_MS: 800
   });
 
   // src/exercises.js
@@ -473,6 +483,45 @@
     }
     return "unknown";
   }
+  var MSG_NONE_GUIDE = "Je ne te vois pas. Place-toi devant le t\xE9l\xE9phone";
+  var MSG_CLOSER = "Avance d'un pas";
+  var MSG_TURN_GENERIC = "Tourne-toi de profil";
+  function turnDirection(lm) {
+    const l = lm[LEFT_SHOULDER];
+    const r = lm[RIGHT_SHOULDER];
+    if (!isVisible(l) || !isVisible(r)) return null;
+    if (!Number.isFinite(l.z) || !Number.isFinite(r.z)) return null;
+    const dz = l.z - r.z;
+    if (Math.abs(dz) < FRAMING.TURN_MIN_DZ) return null;
+    return dz < 0 ? "right" : "left";
+  }
+  function shoulderToAnkleHeight(lm) {
+    const shoulders = [lm[LEFT_SHOULDER], lm[RIGHT_SHOULDER]].filter(isVisible);
+    const ankles = [lm[LEFT_ANKLE], lm[RIGHT_ANKLE]].filter(isVisible);
+    if (shoulders.length === 0 || ankles.length === 0) return null;
+    const shoulderY = shoulders.reduce((s, p) => s + p.y, 0) / shoulders.length;
+    const ankleY = Math.max(...ankles.map((p) => p.y));
+    return ankleY - shoulderY;
+  }
+  function guideFraming(landmarks, requiredView = "profile") {
+    if (landmarks == null) return { ok: false, code: "none", message: MSG_NONE_GUIDE };
+    const framing = checkFraming(landmarks);
+    if (!framing.ok) return { ok: false, code: "back-off", message: framing.message };
+    const height = shoulderToAnkleHeight(landmarks);
+    if (height !== null && height < FRAMING.MIN_BODY_HEIGHT) {
+      return { ok: false, code: "closer", message: MSG_CLOSER };
+    }
+    const view = detectView(landmarks);
+    if (view === requiredView) return { ok: true, code: null, message: null };
+    if (requiredView !== "profile") {
+      return { ok: false, code: "face", message: "Mets-toi bien en face de la cam\xE9ra" };
+    }
+    const dir = turnDirection(landmarks);
+    if (dir === null) return { ok: false, code: "turn", message: MSG_TURN_GENERIC };
+    const little = view === "unknown" ? " un peu" : "";
+    const side = dir === "left" ? "gauche" : "droite";
+    return { ok: false, code: `turn-${dir}`, message: `Tourne-toi${little} vers ta ${side}` };
+  }
 
   // src/cues.js
   function isValid(x) {
@@ -495,11 +544,7 @@
 
   // src/session.js
   var MSG_LOST = "Je ne te vois plus bien";
-  var MSG_TURN = "Tourne-toi de profil";
-  var MSG_FACE = "Mets-toi bien en face de la cam\xE9ra";
-  function viewMessage(required) {
-    return required === "profile" ? MSG_TURN : MSG_FACE;
-  }
+  var MSG_HOLD = "Parfait, ne bouge plus";
   function createSession(exerciseId) {
     const exercise = EXERCISES[exerciseId];
     if (!exercise) throw new Error(`Exercice inconnu : ${exerciseId}`);
@@ -531,15 +576,15 @@
         const framing = landmarks ? checkFraming(landmarks) : { ok: false, message: checkFraming(null).message };
         const view = landmarks ? detectView(landmarks) : "unknown";
         if (status !== "running") {
-          const good = framing.ok && view === exercise.requiredView;
-          if (!good) {
+          const guide = guideFraming(landmarks, exercise.requiredView);
+          if (!guide.ok) {
             goodSince = null;
             status = "framing";
-            return { status, message: framing.ok ? viewMessage(exercise.requiredView) : framing.message, view, rep: null };
+            return { status, message: guide.message, code: guide.code, view, rep: null };
           }
           if (goodSince === null) goodSince = tMs;
           status = tMs - goodSince >= SESSION.READY_HOLD_MS ? "ready" : "framing";
-          return { status, message: null, view, rep: null };
+          return status === "ready" ? { status, message: null, code: null, view, rep: null } : { status, message: MSG_HOLD, code: "hold", view, rep: null };
         }
         if (!framing.ok) {
           if (lostSince === null) lostSince = tMs;
@@ -620,6 +665,11 @@
     running: false,
     lastVideoTime: -1,
     countdownStart: null,
+    guideCode: null,
+    guideSince: 0,
+    guideSpokenAt: 0,
+    guideSpokenCode: null,
+    lastCount: null,
     started: false,
     cleanReps: 0,
     cueTimer: 0,
@@ -846,6 +896,10 @@
     setLoading("Chargement du d\xE9tecteur\u2026");
     state.session = createSession(state.exerciseId);
     state.countdownStart = null;
+    state.guideCode = null;
+    state.guideSpokenCode = null;
+    state.guideSpokenAt = 0;
+    state.lastCount = null;
     state.started = false;
     state.cleanReps = 0;
     state.lastVideoTime = -1;
@@ -929,6 +983,25 @@
       if ($("banner").classList.contains("cue")) setBanner("", "");
     }, CUE_BANNER_MS);
   }
+  function guideVoice(out, now) {
+    const code = out.code || null;
+    if (code !== state.guideCode) {
+      state.guideCode = code;
+      state.guideSince = now;
+    }
+    if (!code || now - state.guideSince < SESSION.GUIDE_STABLE_MS) return;
+    const sameAsLast = code === state.guideSpokenCode;
+    if (code === "hold") {
+      if (sameAsLast) return;
+    } else {
+      const gap = now - state.guideSpokenAt;
+      if (gap < SESSION.GUIDE_MIN_GAP_MS) return;
+      if (sameAsLast && gap < SESSION.GUIDE_REPEAT_MS) return;
+    }
+    state.guideSpokenCode = code;
+    state.guideSpokenAt = now;
+    speak(out.message);
+  }
   function handleResult(out, now) {
     const session = state.session;
     if (!state.started) {
@@ -950,12 +1023,18 @@
         } else {
           cd.textContent = String(left);
           cd.classList.add("on");
+          if (state.lastCount !== left) {
+            state.lastCount = left;
+            speak(String(left));
+          }
           setBanner("Ne bouge pas, \xE7a d\xE9marre", "");
         }
       } else {
         state.countdownStart = null;
+        state.lastCount = null;
         cd.classList.remove("on");
         setBanner(out.message || "Place-toi dans le cadre", "");
+        guideVoice(out, now);
       }
       return;
     }
